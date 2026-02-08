@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BudgetMaster Pro v4.3 - Vision & Search</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-firestore-compat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;900&display=swap" rel="stylesheet">
+    
+    <style>
+        :root { --p: #2ecc71; --bg: #0f172a; --card: rgba(30, 41, 59, 0.98); --text: #f1f2f6; --red: #ff7675; --eur: #3498db; --gold: #f1c40f; }
+        body { font-family: 'Inter', sans-serif; background: var(--bg); margin: 0; color: var(--text); min-height: 100vh; background-image: radial-gradient(circle at top right, #1e293b, #0f172a); background-attachment: fixed; padding-bottom: 80px; }
+        .app-container { max-width: 1250px; margin: 0 auto; padding: 20px; }
+        .glass-card { background: var(--card); padding: 25px; border-radius: 30px; border: 1px solid rgba(255,255,255,0.05); box-shadow: 0 10px 30px rgba(0,0,0,0.3); margin-bottom: 20px; position: relative; }
+        .stat-val { font-size: 1.6rem; font-weight: 900; margin: 5px 0; }
+        .eur-val { color: var(--eur); font-size: 0.8rem; opacity: 0.8; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 30px; }
+        input, select, button { width: 100%; padding: 12px; margin: 8px 0; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.4); color: white; box-sizing: border-box; font-family: inherit; }
+        button { background: var(--p); color: #000; font-weight: 900; border: none; cursor: pointer; transition: 0.2s; }
+        
+        .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; text-align: center; }
+        .day { padding: 10px 0; border-radius: 12px; font-size: 0.8rem; background: rgba(255,255,255,0.03); position: relative; }
+        .no-spend-star { position: absolute; top: -5px; right: -2px; font-size: 10px; color: var(--gold); }
+        .day-today { border: 2px solid white !important; font-weight: bold; }
+        .hm-income { background: rgba(46, 204, 113, 0.4) !important; }
+        .hm-high { background: rgba(231, 76, 60, 0.8) !important; }
+
+        .t-row { display: flex; justify-content: space-between; align-items: center; padding: 15px 20px; background: rgba(255,255,255,0.03); border-radius: 20px; margin-bottom: 10px; border-left: 6px solid #ccc; width: 100%; box-sizing: border-box;}
+        .t-img { width: 100%; border-radius: 15px; margin-top: 10px; display: block; max-height: 200px; object-fit: cover; }
+        
+        .action-btn { width: auto; background: none; color: #666; padding: 5px; font-size: 0.8rem; border: none; cursor: pointer; display: inline-block; }
+        .action-btn:hover { color: white; }
+        .pulse-item { display: flex; justify-content: space-between; font-size: 0.8rem; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+        
+        #authOverlay { position: fixed; inset: 0; background: var(--bg); z-index: 9999; display: flex; align-items: center; justify-content: center; }
+    </style>
+</head>
+<body>
+
+<div id="authOverlay" style="display:none;">
+    <div class="glass-card" style="max-width: 400px; text-align: center;">
+        <h2 style="color:var(--p)">💰 BudgetMaster Pro</h2>
+        <input type="email" id="lEmail" placeholder="Имейл на семейството">
+        <input type="password" id="lPass" placeholder="Парола">
+        <input type="text" id="lUser" placeholder="Твоето име">
+        <button onclick="handleLogin()">ВЛЕЗ В ЩАБА</button>
+    </div>
+</div>
+
+<div class="app-container">
+    <header style="display:flex; justify-content:space-between; align-items:center; margin-bottom:25px;">
+        <div style="font-size:1.8rem; font-weight:900; color:var(--p)">BudgetMaster <small style="opacity:0.5; font-size:0.8rem">v4.3</small></div>
+        <button onclick="localStorage.clear(); location.reload();" style="width:auto; padding:5px 15px; background:var(--red); color:white; font-size:0.7rem;">ИЗХОД</button>
+    </header>
+
+    <!-- DASHBOARD -->
+    <div class="stats-grid">
+        <div class="glass-card">
+            <div style="opacity:0.6; font-size:0.7rem">БАЛАНС ЗА ПЕРИОДА</div>
+            <div class="stat-val" id="totalBgn">0.00 лв.</div>
+            <div id="totalEur" class="eur-val">€ 0.00</div>
+        </div>
+        <div class="glass-card">
+            <div style="opacity:0.6; font-size:0.7rem; color:var(--p)">ПРИХОДИ</div>
+            <div class="stat-val" id="inBgn" style="color:var(--p)">+0.00</div>
+        </div>
+        <div class="glass-card">
+            <div style="opacity:0.6; font-size:0.7rem; color:var(--red)">РАЗХОДИ</div>
+            <div class="stat-val" id="outBgn" style="color:var(--red)">-0.00</div>
+        </div>
+        <div class="glass-card">
+            <div style="opacity:0.6; font-size:0.7rem; color:var(--gold)">СПЕСТЯВАНИЯ</div>
+            <div class="stat-val" id="saveBgn" style="color:var(--gold)">0.00</div>
+        </div>
+    </div>
+
+    <!-- ГОДИШЕН БАРОМЕТЪР -->
+    <div class="glass-card">
+        <h3>📊 Годишен Барометър (Приходи vs Разходи)</h3>
+        <canvas id="yearlyChart" style="max-height: 300px;"></canvas>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:20px;">
+        <!-- КАЛЕНДАР + ФИЛТРИ -->
+        <div class="glass-card">
+            <button onclick="setFilterMode('all')" style="width:100%; background:rgba(255,255,255,0.05); margin-bottom:10px;">📈 ОБЩА СТАТИСТИКА (ВСИЧКО)</button>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin: 10px 0;">
+                <button onclick="navMonth(-1)" style="width:auto; padding:5px 10px; background:none; color:white;">❮</button>
+                <b id="txtMonth">Месец</b>
+                <button onclick="navMonth(1)" style="width:auto; padding:5px 10px; background:none; color:white;">❯</button>
+            </div>
+            <button onclick="setFilterMode('month')" style="width:100%; background:rgba(255,255,255,0.05); margin-bottom:10px;">📅 ТЕКУЩ МЕСЕЦ</button>
+            <div class="cal-grid" id="calBox"></div>
+            <hr style="margin: 20px 0; opacity: 0.1;">
+            <h4>🔍 Период от/до</h4>
+            <div style="display:flex; gap:5px;">
+                <input type="date" id="fStart" style="font-size: 0.7rem;"><input type="date" id="fEnd" style="font-size: 0.7rem;">
+            </div>
+            <div style="display:flex; gap:5px;">
+                <button onclick="applyManualFilter()" style="flex:1; background:var(--eur); font-size: 0.7rem; padding: 8px;">ПРИЛОЖИ</button>
+                <button onclick="resetFilters()" style="flex:1; background:#444; font-size: 0.7rem; padding: 8px;">ИЗЧИСТИ</button>
+            </div>
+        </div>
+        
+        <!-- ГРАФИКА + ПУЛС -->
+        <div class="glass-card">
+            <h3>📊 Разпределение</h3>
+            <canvas id="budgetChart"></canvas>
+            <div id="pulseBox" style="margin-top:20px;">
+                <h4 style="font-size: 0.7rem; color:var(--eur); margin-bottom:10px;">📈 МЕСЕЧЕН ПУЛС</h4>
+                <div id="pulseList"></div>
+            </div>
+        </div>
+
+        <!-- ПРОГНОЗА + КАЛКУЛАТОР -->
+        <div class="glass-card" style="border: 1px solid var(--gold);">
+            <h3>💎 Прогноза за спестявания</h3>
+            <p id="wealthInsight" style="font-size: 0.8rem;"></p>
+            <select id="projYear" onchange="applyCalculations()" style="width: 100px; padding: 5px;">
+                <option value="2026">2026</option><option value="2030" selected>2030</option><option value="2046">2046</option>
+            </select>
+            <div id="wealthProjection" style="font-size: 1.5rem; font-weight: 900; color: var(--gold); margin-top: 10px;">0 лв.</div>
+            <hr style="opacity: 0.1; margin: 20px 0;">
+            <h4>🧮 Бърз калкулатор</h4>
+            <input type="number" id="calcAmt" placeholder="Сума на месец" oninput="runManualCalc()">
+            <select id="calcYear" onchange="runManualCalc()"></select>
+            <div id="calcResult" style="margin-top: 10px; font-weight: bold; color: var(--p);">0 лв.</div>
+        </div>
+    </div>
+
+    <!-- ПОСТОЯННИ СМЕТКИ -->
+    <div class="glass-card">
+        <h3>📅 Постоянни сметки</h3>
+        <div id="recurringBox"></div>
+        <button onclick="addRecurring()" style="background:rgba(255,255,255,0.1); width: auto; padding: 10px 20px; margin-top:10px;">+ Добави нова сметка</button>
+    </div>
+
+    <!-- ФОРМА -->
+    <div class="glass-card" style="border: 2px solid var(--p);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+            <h3>➕ Добави транзакция</h3>
+            <button onclick="startVoice()" style="width: 45px; height: 45px; border-radius: 50%; background: #3498db;">🎙️</button>
+        </div>
+        <div style="display:flex; gap:10px;"><input type="number" id="tAmt" placeholder="Сума"><select id="tType"><option value="out">Разход 🔻</option><option value="in">Приход ➕</option></select></div>
+        <select id="tCat"><option value="Заплата">💰 Заплата</option><option value="Храна">🛒 Храна</option><option value="Кола">🚗 Кола</option><option value="Сметки">🔌 Сметки</option><option value="Забавление">🎉 Забавление</option><option value="Спестявания">🏦 Спестявания</option></select>
+        <input type="date" id="tDate"><input type="text" id="tNote" placeholder="Бележка...">
+        <label for="tImg" style="display:block; background:rgba(255,255,255,0.05); padding:10px; border-radius:12px; text-align:center; cursor:pointer; font-size:0.8rem; border:1px dashed #666;">📷 Снимка на бележка</label>
+        <input type="file" id="tImg" accept="image/*" style="display:none;" onchange="handleFile(this)">
+        <button onclick="saveManualTransaction()" style="margin-top:10px;">ЗАПИШИ</button>
+    </div>
+
+    <!-- СЕКЦИЯ ИСТОРИЯ С ТЪРСАЧКА -->
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 10px;">
+        <h3>📜 История</h3>
+        <button onclick="toggleAIExport()" style="width:auto; padding:5px 15px; background:var(--gold); color:black; font-size:0.7rem;">🤖 ЕКСПОРТ ЗА AI</button>
+    </div>
+
+    <div class="glass-card" style="padding:15px;">
+        <input type="text" id="histSearch" placeholder="🔍 Търси в историята (магазин, категория...)" oninput="applyCalculations()" style="margin:0; background:rgba(255,255,255,0.05);">
+        <div id="searchTotal" style="font-size:0.7rem; color:var(--p); margin-top:5px; display:none;">Намерени общо: 0.00 лв.</div>
+    </div>
+
+    <div id="aiExportZone" class="glass-card" style="display:none; border: 1px solid var(--gold);">
+        <input type="date" id="aiStart"> <input type="date" id="aiEnd">
+        <button onclick="downloadAIFile()" style="margin-top:10px;">СВАЛИ .TXT ФАЙЛ</button>
+    </div>
+
+    <div id="historyBox"></div>
+</div>
+
+<audio id="soundCoin" src="https://assets.mixkit.co/active_storage/sfx/2000/2000-preview.mp3"></audio>
+
+<script>
+    const EUR = 1.95583;
+    const CAT_COLORS = { "Заплата": "#2ecc71", "Храна": "#e67e22", "Кола": "#f1c40f", "Сметки": "#3498db", "Забавление": "#9b59b6", "Спестявания": "#fdcb6e" };
+    const firebaseConfig = {
+        apiKey: "AIzaSyBCBBYRj7NVkfFBx8RDhobKT6j06KOleQk",
+        authDomain: "ourtask-871b3.firebaseapp.com",
+        projectId: "ourtask-871b3",
+        storageBucket: "ourtask-871b3.firebasestorage.app",
+        messagingSenderId: "1058924520955",
+        appId: "1:1058924520955:web:f389c7fd3cefa6b881575e"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    let auth = JSON.parse(localStorage.getItem('bm_v2_auth'));
+    let transactions = [], recurring = [], base64Img = "", curDate = new Date(), myChart = null, yearlyChart = null, filterMode = 'month';
+
+    if(!auth) document.getElementById('authOverlay').style.display = 'flex';
+    else initApp();
+
+    function handleLogin() {
+        const e = document.getElementById('lEmail').value.trim(), p = document.getElementById('lPass').value, u = document.getElementById('lUser').value;
+        if(!e || !p || !u) return alert("Попълни всичко!");
+        auth = { email: e.toLowerCase(), user: u }; localStorage.setItem('bm_v2_auth', JSON.stringify(auth)); location.reload();
+    }
+
+    function initApp() {
+        document.getElementById('authOverlay').style.display = 'none';
+        document.getElementById('tDate').valueAsDate = new Date();
+        const cYS = document.getElementById('calcYear');
+        const sY = new Date().getFullYear();
+        for(let i=0; i<=20; i++) { let yr = sY + i; let o = document.createElement('option'); o.value=yr; o.innerText="До края на "+yr; cYS.appendChild(o); }
+
+        db.collection("bm_v2").where("owner", "==", auth.email).onSnapshot(snap => {
+            transactions = snap.docs.map(doc => ({id: doc.id, ...doc.data()}));
+            applyCalculations();
+        });
+        db.collection("bm_recurring").where("owner", "==", auth.email).onSnapshot(snap => {
+            recurring = snap.docs.map(doc => ({id: doc.id, ...doc.data()}));
+            renderRecurring();
+        });
+    }
+
+    function applyManualFilter() { filterMode = 'custom'; applyCalculations(); }
+    function resetFilters() { document.getElementById('fStart').value = ''; document.getElementById('fEnd').value = ''; filterMode = 'all'; applyCalculations(); }
+    function setFilterMode(m) { filterMode = m; if(m === 'month') curDate = new Date(); applyCalculations(); }
+
+    function applyCalculations() {
+        let start, end, prevStart, prevEnd;
+        const fS = document.getElementById('fStart').value, fE = document.getElementById('fEnd').value;
+        if (filterMode === 'custom') { 
+            start = fS; end = fE; 
+            let d1 = new Date(fS), d2 = new Date(fE); let diff = d2 - d1;
+            prevStart = new Date(d1.getTime() - diff - 86400000).toISOString().split('T')[0];
+            prevEnd = new Date(d1.getTime() - 86400000).toISOString().split('T')[0];
+        } else if (filterMode === 'all') { start = "1900-01-01"; end = "2100-12-31"; }
+        else {
+            const y = curDate.getFullYear(), m = curDate.getMonth();
+            start = new Date(y, m, 1).toISOString().split('T')[0];
+            end = new Date(y, m + 1, 0).toISOString().split('T')[0];
+            prevStart = new Date(y, m - 1, 1).toISOString().split('T')[0];
+            prevEnd = new Date(y, m, 0).toISOString().split('T')[0];
+        }
+
+        const currentData = transactions.filter(t => t.date >= start && t.date <= end);
+        const previousData = prevStart ? transactions.filter(t => t.date >= prevStart && t.date <= prevEnd) : [];
+        
+        // ПРИЛАГАНЕ НА ТЪРСАЧКА
+        const query = document.getElementById('histSearch').value.toLowerCase();
+        let finalData = currentData;
+        if(query) {
+            finalData = currentData.filter(t => (t.note && t.note.toLowerCase().includes(query)) || t.cat.toLowerCase().includes(query));
+            const sSum = finalData.reduce((s,t) => s + t.amt, 0);
+            document.getElementById('searchTotal').style.display = 'block';
+            document.getElementById('searchTotal').innerText = `Намерени общо: ${sSum.toFixed(2)} лв.`;
+        } else { document.getElementById('searchTotal').style.display = 'none'; }
+
+        finalData.sort((a,b) => b.ts - a.ts);
+        updateUI(finalData, previousData);
+        renderYearlyChart();
+    }
+
+    function updateUI(data, prevData) {
+        const box = document.getElementById('historyBox'); box.innerHTML = '';
+        let tIn = 0, tOut = 0, tSave = 0, cMap = {}, pMap = {}, dayAct = {};
+
+        data.forEach(t => {
+            if(t.type === 'in') tIn += t.amt; 
+            else if(t.cat === 'Спестявания') tSave += t.amt;
+            else tOut += t.amt;
+            cMap[t.cat] = (cMap[t.cat] || 0) + t.amt;
+            const dA = t.date.split('-');
+            box.innerHTML += `<div class="t-row" style="border-left-color:${t.type==='in'?'#2ecc71':'#ff7675'}">
+                <div><b>${t.note || t.cat}</b><br><small>${dA[2]}.${dA[1]}.${dA[0]} | ${t.cat}</small></div>
+                <div style="text-align:right"><b>${t.amt.toFixed(2)} лв.</b><br><button onclick="deleteT('${t.id}')" class="action-btn">🗑️</button></div>
+                ${t.img ? `<img src="${t.img}" class="t-img">` : ''}
+            </div>`;
+        });
+
+        prevData.forEach(t => { pMap[t.cat] = (pMap[t.cat] || 0) + t.amt; });
+        transactions.forEach(t => { if(!dayAct[t.date]) dayAct[t.date] = {in:0,out:0}; t.type==='in'?dayAct[t.date].in+=t.amt:dayAct[t.date].out+=t.amt; });
+        
+        document.getElementById('totalBgn').innerText = (tIn - tOut - tSave).toFixed(2) + " лв.";
+        document.getElementById('totalEur').innerText = "€ " + ((tIn-tOut-tSave)/EUR).toFixed(2);
+        document.getElementById('inBgn').innerText = "+" + tIn.toFixed(2);
+        document.getElementById('outBgn').innerText = "-" + tOut.toFixed(2);
+        document.getElementById('saveBgn').innerText = tSave.toFixed(2);
+
+        renderChart(cMap); drawCal(dayAct); renderRecurring(); renderPulse(cMap, pMap);
+        const targetY = parseInt(document.getElementById('projYear').value);
+        const totalM = (targetY - new Date().getFullYear()) * 12 + (11 - new Date().getMonth());
+        document.getElementById('wealthProjection').innerText = (tSave * totalM).toLocaleString() + " лв.";
+    }
+
+    function renderYearlyChart() {
+        const ctx = document.getElementById('yearlyChart'); if(yearlyChart) yearlyChart.destroy();
+        const y = new Date().getFullYear();
+        const mIn = Array(12).fill(0), mOut = Array(12).fill(0);
+        transactions.filter(t => t.date.startsWith(y)).forEach(t => {
+            const m = parseInt(t.date.split('-')[1]) - 1;
+            if(t.type === 'in') mIn[m] += t.amt; else if(t.cat !== 'Спестявания') mOut[m] += t.amt;
+        });
+        yearlyChart = new Chart(ctx, { type: 'bar', data: { labels: ["Ян","Фев","Мар","Апр","Май","Юни","Юли","Авг","Сеп","Окт","Ное","Дек"], datasets: [{label:'Приходи', data:mIn, backgroundColor:'#2ecc71'}, {label:'Разходи', data:mOut, backgroundColor:'#ff7675'}]}, options: { plugins:{legend:{labels:{color:'#fff'}}}, scales:{y:{ticks:{color:'#fff'}}, x:{ticks:{color:'#fff'}}}}});
+    }
+
+    function renderPulse(curr, prev) {
+        const l = document.getElementById('pulseList'); l.innerHTML = '';
+        Object.keys(curr).forEach(cat => {
+            if(cat === "Заплата") return;
+            const cA = curr[cat], pA = prev[cat] || 0;
+            if(pA > 0) { const p = ((cA-pA)/pA*100).toFixed(0); l.innerHTML += `<div class="pulse-item"><span>${cat}</span><span style="color:${cA>pA?'#ff7675':'#2ecc71'}">${cA>pA?'▲':'▼'} ${Math.abs(p)}%</span></div>`; }
+        });
+    }
+
+    function renderRecurring() {
+        const box = document.getElementById('recurringBox'); box.innerHTML = '';
+        recurring.forEach(r => {
+            const mS = document.createElement('select'); mS.style.width="90px";
+            const months = ["Януари","Февруари","Март","Април","Май","Юни","Юли","Август","Септември","Октомври","Ноември","Декември"];
+            months.forEach((mn, i) => { let o = document.createElement('option'); o.value=mn; o.innerText=mn; if(i === new Date().getMonth()) o.selected = true; mS.appendChild(o); });
+            const yS = document.createElement('select'); yS.style.width="70px";
+            [2025, 2026, 2027].forEach(yr => { let o = document.createElement('option'); o.value=yr; o.innerText=yr; if(yr === new Date().getFullYear()) o.selected = true; yS.appendChild(o); });
+
+            const check = () => transactions.some(t => t.cat === 'Сметки' && t.note === `Платено: ${r.name} (${mS.value} ${yS.value})`);
+            const div = document.createElement('div');
+            div.style = "display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; background:rgba(255,255,255,0.05); padding:10px; border-radius:15px;";
+            div.innerHTML = `<div><b>${r.name}</b> (${r.amt}) <button onclick="editRecurring('${r.id}','${r.name}',${r.amt})" class="action-btn">✏️</button><button onclick="deleteRecurring('${r.id}')" class="action-btn">🗑️</button></div>`;
+            
+            const btn = document.createElement('button'); btn.style.width="auto"; btn.style.padding="5px 12px";
+            const paid = check(); btn.innerText = paid ? "ПЛАТЕНО" : "ПЛАТИ"; btn.disabled = paid;
+            btn.onclick = async () => {
+                const mIdx = (months.indexOf(mS.value) + 1).toString().padStart(2, '0');
+                await db.collection("bm_v2").add({ owner: auth.email, user: auth.user, amt: r.amt, type: 'out', cat: 'Сметки', date: `${yS.value}-${mIdx}-01`, note: `Платено: ${r.name} (${mS.value} ${yS.value})`, ts: Date.now() });
+                confetti();
+            };
+            const ctr = document.createElement('div'); ctr.style.display="flex"; ctr.style.gap="5px";
+            ctr.appendChild(mS); ctr.appendChild(yS); ctr.appendChild(btn); div.appendChild(ctr); box.appendChild(div);
+            mS.onchange = yS.onchange = () => { const p = check(); btn.innerText = p ? "ПЛАТЕНО" : "ПЛАТИ"; btn.disabled = p; };
+        });
+    }
+
+    async function saveManualTransaction() {
+        const amt = parseFloat(document.getElementById('tAmt').value), type = document.getElementById('tType').value, cat = document.getElementById('tCat').value, date = document.getElementById('tDate').value, note = document.getElementById('tNote').value;
+        if(!amt || !date) return alert("Попълни!");
+        await db.collection("bm_v2").add({ owner: auth.email, user: auth.user, amt, type, cat, date, note, img: base64Img, ts: new Date(date).getTime() });
+        if(type === 'in') confetti();
+        document.getElementById('tAmt').value = ''; document.getElementById('tNote').value = ''; base64Img = "";
+    }
+
+    async function addRecurring() { const n = prompt("Име:"), a = parseFloat(prompt("Сума:")); if(n && a) await db.collection("bm_recurring").add({ owner: auth.email, name: n, amt: a }); }
+    async function deleteRecurring(id) { if(confirm("Триене?")) await db.collection("bm_recurring").doc(id).delete(); }
+    async function editRecurring(id, n, a) { const nn = prompt("Име:", n), aa = parseFloat(prompt("Сума:", a)); if(nn && aa) await db.collection("bm_recurring").doc(id).update({ name: nn, amt: aa }); }
+    function renderChart(data) { const ctx = document.getElementById('budgetChart'); if(myChart) myChart.destroy(); const labels = Object.keys(data); const colors = labels.map(l => CAT_COLORS[l] || "#95a5a6"); myChart = new Chart(ctx, { type: 'doughnut', data: { labels, datasets: [{ data: Object.values(data), backgroundColor: colors, borderWidth: 0 }] }, options: { plugins: { legend: { position: 'bottom', labels: { color: '#fff', font: { size: 10 } } } } } }); }
+    function runManualCalc() { const a = parseFloat(document.getElementById('calcAmt').value) || 0; const y = parseInt(document.getElementById('calcYear').value); const m = (y - new Date().getFullYear()) * 12 + (11 - new Date().getMonth()) + 1; document.getElementById('calcResult').innerText = `Резултат: ${(a * m).toLocaleString()} лв. за ${m} месеца`; }
+    function startVoice() { const rec = new (window.SpeechRecognition || window.webkitSpeechRecognition)(); rec.lang = 'bg-BG'; rec.start(); rec.onresult = (e) => { const s = e.results[0][0].transcript.toLowerCase(); document.getElementById('tNote').value = s; const n = s.match(/\d+/g); if(n) document.getElementById('tAmt').value = n[0]; }; }
+    function handleFile(i) { const reader = new FileReader(); reader.onload = (e) => { const img = new Image(); img.src = e.target.result; img.onload = () => { const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d'); const maxW = 500; const scale = maxW / img.width; canvas.width = maxW; canvas.height = img.height * scale; ctx.drawImage(img, 0, 0, canvas.width, canvas.height); base64Img = canvas.toDataURL('image/jpeg', 0.6); }; }; reader.readAsDataURL(i.files[0]); }
+    function navMonth(n) { filterMode = 'month'; curDate.setMonth(curDate.getMonth() + n); applyCalculations(); }
+    async function deleteT(id) { if(confirm("Изтриване?")) await db.collection("bm_v2").doc(id).delete(); }
+    function toggleAIExport() { document.getElementById('aiExportZone').style.display = document.getElementById('aiExportZone').style.display === 'none' ? 'block' : 'none'; }
+    function downloadAIFile() { const s = document.getElementById('aiStart').value, e = document.getElementById('aiEnd').value; if(!s || !e) return alert("Период!"); let r = `БЮДЖЕТ: ${s} до ${e}\n\n`; transactions.filter(t => t.date >= s && t.date <= e).forEach(t => { r += `Дата: ${t.date} | Кат: ${t.cat} | Сума: ${t.amt} лв | Бележка: ${t.note || 'няма'}\n`; }); const blob = new Blob([r], { type: 'text/plain' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `Budget_AI_Report.txt`; link.click(); }
+
+    function drawCal(dayAct) {
+        const box = document.getElementById('calBox'); box.innerHTML = '';
+        const y = curDate.getFullYear(), m = curDate.getMonth();
+        const mNames = ["Януари", "Февруари", "Март", "Април", "Май", "Юни", "Юли", "Август", "Септември", "Октомври", "Ноември", "Декември"];
+        document.getElementById('txtMonth').innerText = mNames[m] + " " + y;
+        let start = new Date(y, m, 1).getDay(); let skip = (start === 0) ? 6 : start - 1;
+        for(let i=0; i<skip; i++) box.appendChild(document.createElement('div'));
+        for(let d=1; d<=new Date(y, m+1, 0).getDate(); d++) {
+            const div = document.createElement('div'); div.className = 'day'; div.innerText = d;
+            const ds = `${y}-${(m+1).toString().padStart(2,'0')}-${d.toString().padStart(2,'0')}`;
+            if(dayAct[ds]) {
+                if(dayAct[ds].in > 0) div.classList.add('hm-income');
+                else if(dayAct[ds].out > 100) div.classList.add('hm-high');
+            } else { div.innerHTML += '<span class="no-spend-star">⭐</span>'; }
+            if(d === new Date().getDate() && m === new Date().getMonth()) div.classList.add('day-today');
+            box.appendChild(div);
+        }
+    }
+</script>
+</body>
+</html>
